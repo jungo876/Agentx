@@ -1,6 +1,8 @@
 # AgentX architecture
 
-**The problem.** Words arrive one at a time. Under the kit's scoring, a wrong commit costs 1.0, a correct final answer earns 0.4, and committing early earns at most 0.6 × the share of the request still to come. On dev the best possible early share is 16%. So one wrong commit cancels more than the earliness bonus of fifteen good early commits. The design follows from that: first be right, then be early.
+**Team:** team_xyz · **Team ID:** TM-593CB5CB75B · **Challenge 1: Anticipatory Commerce**
+
+**The problem.** Words arrive one at a time. Under the kit's scoring, a wrong commit costs 1.0, a correct final answer earns 0.4, and committing early earns at most 0.6 × the share of the request still to come. On dev the best possible early share is 16%, and our early commits average 14.5%, a bonus of about 0.09 each. So one wrong commit cancels the bonus of about eleven good early commits. The design follows from that: first be right, then be early.
 
 ```
 word ──► tokenise ──► re-parse whole prefix ──► filters + token roles
@@ -56,11 +58,9 @@ The rule only commits on closing words, not on any clean word, because of measur
 
 | Set | Score | Accuracy | Wrong commits |
 |---|---|---|---|
-| Dev | 44.1 (baseline 20.0) | 1.000 | 0 |
-| Stress set, seed 7 (unseen wording) | 45.5 | 1.000 | 0 |
-| Stress set, seed 11 | 45.5 | 1.000 | 0 |
-| Stress set, seed 23 | 45.3 | 1.000 | 0 |
+| Dev (300 requests) | 44.1 (baseline 20.0) | 1.000 | 0 |
+| Stress sets, unseen wording (3 × 600) | 45.3–45.5 | 1.000 | 0 |
 
-On dev, the filters reported at the last word match the gold filters exactly for all 300 requests. Forty parser unit tests cover phrasing that is not in dev.
+On dev, the agent commits early in 146 of 300 requests, and the filters reported at the last word match gold for all 300. Forty parser unit tests cover phrasing that is not in dev.
 
-**Cost and latency.** The agent is pure Python with no model calls: 0.17 ms per word on a laptop CPU and about one search per request. The lexicon grows with the number of distinct attribute values, not with the number of products, so a larger catalogue adds words to it, not compute. An LLM could be added later as a fallback for words the parser marks unknown, without changing the commit rule.
+**Cost and deployment.** Pure Python with no model calls: 0.17 ms per word on a laptop CPU and about one search per request. A store wraps `observe()` in a small API; the lexicon rebuilds from any catalogue and grows with distinct attribute values, not product count. **Limits:** it relies on corrections being announced by a marker word, and unknown words make it wait rather than guess.
