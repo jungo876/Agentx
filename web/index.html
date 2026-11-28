@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentX: live demo</title>
+<style>
+  :root {
+    --bg: #f4f6fa; --card: #ffffff; --ink: #14202e; --muted: #5c6b7c; --line: #dfe5ee;
+    --brand: #0b3d6e; --blue: #0b57b0; --blue-bg: #e4efff; --red: #b42318; --red-bg: #fde8e7;
+    --green: #157a36; --green-bg: #e3f5e9; --grey-bg: #eef1f5; --amber: #9a5b00; --amber-bg: #fff3d6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.45 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 22px 24px 30px; }
+  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+  h1 { margin: 0; font-size: 30px; color: var(--brand); letter-spacing: -.3px; }
+  .tag { color: var(--muted); margin-top: 2px; }
+  .badges { display: flex; gap: 8px; flex-wrap: wrap; }
+  .badge { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; font-size: 14px; color: var(--muted); }
+  .badge b { color: var(--ink); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+  .label { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
+
+  /* input row */
+  .inputrow { display: flex; gap: 10px; flex-wrap: wrap; }
+  #text { flex: 1 1 420px; font: inherit; font-size: 20px; padding: 12px 14px; border: 2px solid var(--line); border-radius: 10px; outline: none; color: var(--ink); background: #fff; }
+  #text:focus { border-color: var(--blue); }
+  button { font: inherit; font-weight: 600; border-radius: 10px; border: 1px solid var(--line); background: #fff; color: var(--ink); padding: 10px 16px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--blue); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--brand); color: #fff; border-color: var(--brand); }
+  #mic.on { background: var(--red); color: #fff; border-color: var(--red); animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(180,35,24,.18); } }
+  .examples { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; color: var(--muted); font-size: 14px; }
+  .examples button { font-weight: 500; font-size: 14px; padding: 6px 12px; border-radius: 999px; }
+  .examples select { font: inherit; font-size: 14px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: #fff; color: var(--ink); }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 8px; }
+
+  /* main grid */
+  .grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .col { display: flex; flex-direction: column; gap: 16px; }
+
+  .words { display: flex; flex-wrap: wrap; gap: 7px; min-height: 48px; align-content: flex-start; }
+  .w { padding: 5px 11px; border-radius: 8px; font-size: 18px; background: var(--grey-bg); color: var(--muted); animation: pop .22s ease-out; }
+  .w.filter { background: var(--blue-bg); color: var(--blue); font-weight: 600; }
+  .w.correction { background: var(--red-bg); color: var(--red); font-weight: 600; }
+  .w.closing { background: var(--green-bg); color: var(--green); }
+  .w.commit { background: var(--green); color: #fff; font-weight: 700; box-shadow: 0 0 0 3px rgba(21,122,54,.22); }
+  .w.after { opacity: .55; }
+  @keyframes pop { from { transform: scale(.7); opacity: 0; } to { transform: none; opacity: 1; } }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 12px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; background: var(--sw); }
+
+  .filters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 700px) { .filters { grid-template-columns: repeat(2, 1fr); } }
+  .f { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; transition: background .4s, border-color .4s; }
+  .f .k { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .f .v { font-size: 20px; font-weight: 700; margin-top: 2px; min-height: 28px; overflow-wrap: anywhere; }
+  .f .v.none { color: #b5bfcc; font-weight: 500; }
+  .f.flash { background: var(--blue-bg); border-color: var(--blue); }
+  .f.flashred { background: var(--red-bg); border-color: var(--red); }
+
+  .status { display: flex; gap: 10px; align-items: flex-start; font-size: 17px; padding: 12px 14px; border-radius: 10px; background: var(--grey-bg); }
+  .status.warn { background: var(--red-bg); color: var(--red); }
+  .status.wait { background: var(--amber-bg); color: var(--amber); }
+  .status.good { background: var(--green-bg); color: var(--green); }
+  .status .icon { font-size: 20px; line-height: 1.2; }
+
+  .count { display: flex; align-items: baseline; gap: 10px; }
+  .count .n { font-size: 56px; font-weight: 800; color: var(--brand); line-height: 1; transition: color .3s; }
+  .count .n.one { color: var(--green); }
+  .count .sub { color: var(--muted); }
+  .shortlist { margin: 10px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--muted); }
+  .shortlist li { padding: 4px 0; border-top: 1px dashed var(--line); }
+
+  .decision { min-height: 210px; }
+  .placeholder { color: var(--muted); font-size: 16px; padding: 18px 0; }
+  .product { border: 2px solid var(--green); border-radius: 12px; padding: 14px 16px; background: linear-gradient(180deg, #f3fbf6, #fff); animation: pop .3s ease-out; }
+  .product.final { border-color: var(--brand); background: linear-gradient(180deg, #f2f6fc, #fff); }
+  .product .head { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--green); }
+  .product.final .head { color: var(--brand); }
+  .product .title { font-size: 21px; font-weight: 700; margin: 4px 0 6px; }
+  .product .meta { color: var(--muted); }
+  .product .price { font-size: 24px; font-weight: 800; color: var(--ink); margin-top: 6px; }
+  .verdict { margin-top: 12px; font-size: 16px; font-weight: 600; padding: 10px 12px; border-radius: 10px; }
+  .verdict.good { background: var(--green-bg); color: var(--green); }
+  .verdict.info { background: var(--grey-bg); color: var(--ink); }
+  .verdict.bad { background: var(--red-bg); color: var(--red); }
+  footer { margin-top: 14px; color: var(--muted); font-size: 13px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  .err { color: var(--red); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>AgentX</h1>
+      <div class="tag">Finds the product before the shopper finishes speaking, and never commits to the wrong one.</div>
+    </div>
+    <div class="badges">
+      <span class="badge">Dev score <b>44.1</b> (baseline 20.0)</span>
+      <span class="badge">Accuracy <b>100%</b></span>
+      <span class="badge">Wrong commits <b>0</b></span>
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="inputrow">
+      <input id="text" autocomplete="off" spellcheck="false"
+             placeholder="Type a request word by word, press Enter when done…">
+      <button id="mic" title="Speak your request (Chrome or Edge)">🎤 Speak</button>
+      <button id="done" class="primary">✓ Done</button>
+      <button id="clear">↺ Clear</button>
+    </div>
+    <div class="examples">
+      <span>Play an example:</span>
+      <button data-ex="I need black Pacevo running shoes size 9 under 4000 for my brother">Plain</button>
+      <button data-ex="show me navy blue, no no, brown Urbanyx jacket size L, max 2,000 need it this week">Mid-sentence correction</button>
+      <button data-ex="hi, I want jogging shoes in black size 10 only Pacevo. sorry, I meant size nine">Correction at the end</button>
+      <button data-ex="kaale Pacevo running shoes size nau, nahi, size das, budget paanch hazaar for my brother">Hindi-English</button>
+      <button data-ex="hi, I want Loomsy dress for under 2500 large, and in maroon for office">Late constraint</button>
+      <span style="margin-left:auto">Speed</span>
+      <select id="speed">
+        <option value="900">Slow</option>
+        <option value="550" selected>Normal</option>
+        <option value="250">Fast</option>
+      </select>
+    </div>
+    <div class="hint" id="hint">Typing: each finished word (after a space) is sent to the agent. Voice works in Chrome or Edge; brands are made up, so say them clearly (Pacevo, Strydo, Urbanyx…).</div>
+  </section>
+
+  <div class="grid">
+    <div class="col">
+      <section class="card">
+        <p class="label">What the agent heard, word by word</p>
+        <div class="words" id="words"><span class="placeholder">Nothing yet.</span></div>
+        <div class="legend">
+          <span style="--sw: var(--blue-bg)">filter word</span>
+          <span style="--sw: var(--red-bg)">correction signal</span>
+          <span style="--sw: var(--green-bg)">closing word</span>
+          <span style="--sw: var(--green)">commit</span>
+          <span style="--sw: var(--grey-bg)">other</span>
+        </div>
+      </section>
+      <section class="card">
+        <p class="label">Its reading of the request</p>
+        <div class="filters" id="filters"></div>
+      </section>
+      <div class="status" id="status"><span class="icon">👂</span><span>Waiting for the shopper to start.</span></div>
+    </div>
+
+    <div class="col">
+      <section class="card">
+        <p class="label">Products that still fit</p>
+        <div class="count"><span class="n" id="count">–</span><span class="sub" id="countsub">no search yet</span></div>
+        <ul class="shortlist" id="shortlist"></ul>
+      </section>
+      <section class="card decision">
+        <p class="label">Decision</p>
+        <div id="decision"><div class="placeholder">The agent commits only when exactly one product fits and the shopper is wrapping up.</div></div>
+      </section>
+    </div>
+  </div>
+
+  <footer>
+    <span id="stats">Searches used: 0</span>
+    <span>Same <code>agent.py</code> that kit/evaluate.py scores, running locally.</span>
+  </footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SLOTS = [["category", "Category"], ["colour", "Colour"], ["size", "Size"], ["brand", "Brand"], ["max_price", "Budget"]];
+let lastFilters = {}, busy = false, queued = null, playing = false, listening = false, rec = null, finalText = "";
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const rupees = (v) => "₹" + Number(v).toLocaleString("en-IN");
+
+function renderFilters(f, flashKind) {
+  $("filters").innerHTML = SLOTS.map(([k, label]) => {
+    let v = f ? f[k] : null;
+    if (v != null && k === "max_price") v = "under " + rupees(v);
+    const changed = f && lastFilters[k] !== f[k] && f[k] != null;
+    const cls = changed ? (flashKind === "correction" ? "flashred" : "flash") : "";
+    return `<div class="f ${cls}" data-k="${k}"><div class="k">${label}</div>` +
+           `<div class="v ${v == null ? "none" : ""}">${v == null ? "–" : esc(v)}</div></div>`;
+  }).join("");
+  setTimeout(() => document.querySelectorAll(".f.flash, .f.flashred").forEach((e) => e.classList.remove("flash", "flashred")), 700);
+  lastFilters = f ? {...f} : {};
+}
+
+function statusFor(step, res) {
+  if (!step) return ["", "👂", "Waiting for the shopper to start."];
+  const n = step.candidates, why = step.why;
+  if (why === "committed") return ["good", "✅", "Committed: only one product fits, and the shopper is wrapping up."];
+  if (res.committed) return ["good", "🔎", "Already committed. Every new word is still checked against it."];
+  if (why === "correction open") return ["warn", "⚠️", "Correction started. Holding back until the new value arrives."];
+  if (why === "could start a correction") return ["warn", "⚠️", `"${step.word}" could start a correction ("I mean", "no wait"), so holding back.`];
+  if (why === "a slot changed") return ["warn", "🔁", "The shopper changed a detail. Re-reading the request."];
+  if (step.pending) return ["wait", "…", "Mid-phrase (a number or a name is still being said)."];
+  if (why === "continues the last filter") return ["wait", "…", "Still hearing the same detail."];
+  if (n === 1) return ["wait", "⏳", "One product fits. Waiting one clean word, in case the shopper corrects something."];
+  if (n === 0) return ["warn", "❓", "Nothing fits this reading yet. Waiting for more words."];
+  if (n == null) return ["", "👂", "Listening. Not specific enough to search yet."];
+  return ["", "🔎", `Narrowing down: ${n} products still fit.`];
+}
+
+function productCard(p, head, cls) {
+  if (!p || !p.title) return `<div class="product ${cls}"><div class="head">${head}</div><div class="title">${esc(p ? p.product_id : "–")}</div></div>`;
+  const size = p.size ? `size ${esc(p.size)} · ` : "";
+  return `<div class="product ${cls}"><div class="head">${head}</div>
+    <div class="title">${esc(p.title)}</div>
+    <div class="meta">${esc(p.brand)} · ${esc(p.category)} · ${esc(p.colour)} · ${size}${esc(p.product_id)}</div>
+    <div class="price">${rupees(p.price)}</div></div>`;
+}
+
+function render(res, finished) {
+  if (res.error) { $("status").className = "status warn"; $("status").innerHTML = `<span class="icon">✖</span><span class="err">${esc(res.error)}</span>`; return; }
+  const steps = res.steps || [];
+  const at = res.committed_at;
+  $("words").innerHTML = steps.length ? steps.map((s, i) =>
+      `<span class="w ${s.kind}${at && i + 1 > at ? " after" : ""}" title="${esc(s.why)}">${esc(s.word)}${s.kind === "commit" ? " ★" : ""}</span>`).join("")
+      : `<span class="placeholder">Nothing yet.</span>`;
+  const last = steps[steps.length - 1];
+  renderFilters(last ? last.filters : null, last ? last.kind : "");
+  const [cls, icon, msg] = finished && last
+    ? ["good", "🏁", `Request complete: ${res.words} words, ${res.searches} search${res.searches === 1 ? "" : "es"}.`]
+    : statusFor(last, res);
+  $("status").className = "status " + cls;
+  $("status").innerHTML = `<span class="icon">${icon}</span><span>${esc(msg)}</span>`;
+
+  const n = last ? last.candidates : null;
+  $("count").textContent = n == null ? "–" : n;
+  $("count").className = "n" + (n === 1 ? " one" : "");
+  $("countsub").textContent = n == null ? "no search yet" : n === 1 ? "exactly one product fits" : "products fit what was said";
+  $("shortlist").innerHTML = (res.shortlist || []).map((p) =>
+      `<li>${esc(p.title)} · size ${esc(p.size || "–")} · ${rupees(p.price)}</li>`).join("");
+
+  let html = "";
+  if (res.committed) {
+    const early = finished ? res.words - at : null;
+    const head = finished ? `Committed after word ${at} of ${res.words}` : `Committed after word ${at}`;
+    html += productCard(res.committed, "★ " + head, "");
+    if (finished) {
+      html += res.final_matches_commit
+        ? `<div class="verdict good">✓ Confirmed by the full request: picked ${early} word${early === 1 ? "" : "s"} before the end.</div>`
+        : `<div class="verdict bad">✗ The full request points elsewhere: final answer ${esc(res.final.product_id)}.</div>`;
+    }
+  } else if (finished && res.final) {
+    html += productCard(res.final, "Decided at the end of the request", "final");
+    const trap = steps.findIndex((s) => s.only && s.only !== res.final.product_id);
+    html += trap >= 0
+      ? `<div class="verdict good">✓ Wrong pick avoided. After “${esc(steps[trap].word)}” (word ${trap + 1}) only one product fitted, ${esc(steps[trap].only)}, but the shopper was still talking, so the agent held back. They then changed a detail, and committing early would have been wrong.</div>`
+      : `<div class="verdict info">No early commit: the agent was never sure early enough without risking a wrong pick, so it waited for the whole request.</div>`;
+  } else {
+    html += `<div class="placeholder">The agent commits only when exactly one product fits and the shopper is wrapping up.</div>`;
+  }
+  $("decision").innerHTML = html;
+  $("stats").textContent = `Searches used: ${res.searches ?? 0} · agent time for the whole request: ${res.ms ?? 0} ms`;
+}
+
+async function send(words, finish, spoken = false) {
+  if (busy) { queued = [words, finish, spoken]; return; }
+  busy = true;
+  try {
+    const r = await fetch("/api/run", {method: "POST", headers: {"Content-Type": "application/json"},
+                                        body: JSON.stringify({words, finish, spoken})});
+    render(await r.json(), finish);
+  } catch (e) {
+    render({error: "Cannot reach the demo server. Is python web/server.py still running?"}, false);
+  } finally {
+    busy = false;
+    if (queued) { const q = queued; queued = null; send(...q); }
+  }
+}
+
+function wordsOf(text, includeLast) {
+  const parts = text.trim().split(/\s+/).filter(Boolean);
+  if (!includeLast && !/\s$/.test(text)) parts.pop();       // the last word is still being typed
+  return parts;
+}
+
+function clearAll() {
+  playing = false;
+  stopMic(false);
+  $("text").value = ""; finalText = "";
+  lastFilters = {};
+  render({steps: [], searches: 0, ms: 0}, false);
+}
+
+$("text").addEventListener("input", () => { if (!playing && !listening) send(wordsOf($("text").value, false), false); });
+$("text").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); send(wordsOf($("text").value, true), true); } });
+$("done").addEventListener("click", () => { if (listening) stopMic(true); else send(wordsOf($("text").value, true), true); });
+$("clear").addEventListener("click", clearAll);
+
+document.querySelectorAll("[data-ex]").forEach((b) => b.addEventListener("click", async () => {
+  clearAll();
+  playing = true;
+  const words = b.dataset.ex.split(/\s+/);
+  for (let i = 0; i < words.length && playing; i++) {
+    $("text").value = words.slice(0, i + 1).join(" ");
+    await send(words.slice(0, i + 1), i === words.length - 1);
+    await sleep(Number($("speed").value));
+  }
+  playing = false;
+}));
+
+// ---- voice -------------------------------------------------------------------------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!SR) { $("mic").disabled = true; $("mic").title = "Voice input needs Chrome or Edge"; }
+
+function stopMic(finish) {
+  if (rec && listening) { listening = false; rec.stop(); }
+  $("mic").classList.remove("on"); $("mic").textContent = "🎤 Speak";
+  if (finish) send(wordsOf($("text").value, true), true, true);
+}
+
+$("mic").addEventListener("click", () => {
+  if (listening) return stopMic(true);
+  clearAll();
+  rec = new SR();
+  rec.lang = "en-IN";            // Indian English: also returns Hinglish in Latin script
+  rec.interimResults = true;
+  rec.continuous = true;
+  rec.onresult = (ev) => {
+    let interim = "";
+    finalText = "";
+    for (let i = 0; i < ev.results.length; i++) {
+      if (ev.results[i].isFinal) finalText += ev.results[i][0].transcript + " ";
+      else interim += ev.results[i][0].transcript;
+    }
+    const text = (finalText + interim).replace(/\s+/g, " ");
+    $("text").value = text;
+    // interim words may still change; the last one may be half-heard
+    send(wordsOf(text, false), false, true);
+  };
+  rec.onerror = (e) => { $("hint").innerHTML = `<span class="err">Microphone: ${esc(e.error)}. Allow microphone access for this page, or type instead.</span>`; };
+  rec.onend = () => { if (listening) stopMic(true); };
+  listening = true;
+  $("mic").classList.add("on"); $("mic").textContent = "■ Stop";
+  rec.start();
+});
+
+render({steps: [], searches: 0, ms: 0}, false);
+
+// ?play=N auto-plays example N (1-5), handy for recording; ?speed=ms sets the word delay
+const params = new URLSearchParams(location.search);
+if (params.get("speed")) {
+  const o = document.createElement("option"); o.value = params.get("speed"); o.textContent = "Custom"; o.selected = true;
+  $("speed").appendChild(o);
+}
+if (params.get("play")) {
+  const b = document.querySelectorAll("[data-ex]")[Number(params.get("play")) - 1];
+  if (b) setTimeout(() => b.click(), 400);
+}
+</script>
+</body>
+</html>

@@ -3,8 +3,9 @@
 An agent for Techfest 2026–27 AgentX, Challenge 1. It reads a shopping request one word at a time, keeps its reading of the filters up to date, searches once, and commits to the product as soon as that is safe. It never commits to the wrong one.
 
 ```
+python web/server.py                                     # live web demo: type, play examples or speak
 python kit/evaluate.py --agent agent.py                  # score on dev.jsonl
-python demo.py --dev dev-0274                            # watch it handle a late correction
+python demo.py --dev dev-0274                            # terminal demo of a late correction
 python demo.py "kaale Pacevo running shoes size nau, nahi, size das, budget paanch hazaar for my brother"
 python -m unittest discover -s tests                     # parser tests on wording not in dev
 ```
@@ -55,6 +56,7 @@ Use `python tools/tune.py "commit_on=cue" "lookahead=2"` to compare settings wit
 |---|---|
 | `agent.py` | The `Agent` class: commit policy, candidate cache, final check |
 | `agentx/nlu.py` | Tokeniser, lexicon and incremental parser |
+| `web/server.py`, `web/index.html` | Live web demo running the same `agent.py`: type, play an example, or speak (voice input in Chrome or Edge). `?play=1`…`?play=5` in the URL auto-plays an example |
 | `demo.py` | Word-by-word terminal demo, which also takes typed input |
 | `tests/test_nlu.py` | 40 parser cases on wording that is not in dev |
 | `tools/check_parse.py` | Compares parsed filters with gold on dev |
