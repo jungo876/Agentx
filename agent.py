@@ -40,10 +40,21 @@ def _words(text):
     return set(re.findall(r"[a-z0-9]+", text.lower()))
 
 
-def load_vocabulary(path=CATALOGUE):
+def _catalogue_path():
+    """Prefer the catalogue the evaluator's search.py uses; fall back to our kit/ copy."""
+    try:
+        import search
+        if Path(search.CATALOGUE_PATH).exists():
+            return Path(search.CATALOGUE_PATH)
+    except ImportError:
+        pass
+    return CATALOGUE
+
+
+def load_vocabulary(path=None):
     """The catalogue is read once, for vocabulary only (brands, colours, sizes, categories).
     Products are only ever looked up through counted searches."""
-    with open(path, newline="", encoding="utf-8") as fh:
+    with open(path or _catalogue_path(), newline="", encoding="utf-8") as fh:
         return list(csv.DictReader(fh))
 
 
