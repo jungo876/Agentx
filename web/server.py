@@ -62,6 +62,8 @@ def word_kind(parse, word_index, why, committed):
     """How to colour a word in the page."""
     if committed:
         return "commit"
+    if any(t.word_index == word_index and t.raw in parse.unknown for t in parse.tokens):
+        return "unknown"
     roles = {r for t, r in zip(parse.tokens, parse.roles) if t.word_index == word_index}
     if roles & {"content", "attach"} and why != "a slot changed":
         return "filter"
@@ -107,7 +109,16 @@ def run(words, finish):
                 "kind": word_kind(st["parse"], i, why, bool(out.get("commit"))),
                 "searches": TOOLS.searches,
                 "only": st["cands"][0]["product_id"] if st["cands"] and len(st["cands"]) == 1 else None,
+                "typos": st["parse"].typos,
+                "unknown": st["parse"].unknown,
+                "excluded": {k: sorted(v) for k, v in st["parse"].excluded.items() if v},
+                "sort": st["parse"].sort,
             })
+        if AGENT.states:                       # "nike" is only known to be a brand once "shoes" follows
+            unknown = set(AGENT.states[-1]["parse"].unknown)
+            for st in steps:
+                if st["word"].strip(",.?!") in unknown and st["kind"] != "commit":
+                    st["kind"] = "unknown"
         last = AGENT.states[-1]["cands"] if AGENT.states else None
         result = {
             "steps": steps,

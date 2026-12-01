@@ -24,7 +24,21 @@ Python 3.9+, standard library only. Needs no API keys and no network access.
 | AgentX, stress seed 11 | 45.5 | 1.000 | 0 | 9.5% | 1.12 |
 | AgentX, stress seed 23 | 45.3 | 1.000 | 0 | 9.3% | 1.14 |
 
-By tag on dev, accuracy is 1.000 with 0 wrong commits for every group: corrections (55), late constraints (50), code-mixed (25) and plain (177). At the last word, the reported filters match the gold filters exactly for all 300 requests. Latency is 0.17 ms per word (p95 0.94 ms).
+By tag on dev, accuracy is 1.000 with 0 wrong commits for every group: corrections (55), late constraints (50), code-mixed (25) and plain (177). At the last word, the reported filters match the gold filters exactly for all 300 requests. Latency is about 0.3 ms per word.
+
+## What a shopper (or a jury) can say
+
+| They say | AgentX reads it as |
+|---|---|
+| "black **no wait** white", "size 10… **sorry, I meant** nine", "**nahi**", "**matlab**" | a correction: the newer value wins, and nothing is committed while one is open |
+| "size 9 under 4000, **oh and in blue**" | a late constraint: it can only narrow the choice |
+| "**kaale** joote, size **nau**, **paanch hazaar** tak" | Hindi-English: black shoes, size 9, under ₹5,000 |
+| "**pacevoo**", "**blak**", "**sneekers**" | typos: Pacevo, black, sneakers (one edit away, never an ordinary word like "while") |
+| "**anything but red or blue**", "**not** black", "**except** Strydo" | exclusions |
+| "black **or** white", "Pacevo **or** Kudova" | either value |
+| "**between** 1000 **and** 1500", "**above** 3000", "0.8k", "rs 500/-", "forty five hundred" | price ranges and formats |
+| "**cheapest** black backpack", "**most expensive** watch" | ranking when several products fit |
+| "**nike** shoes", "by **Adidas**" | a brand this store does not sell: never commits to a substitute, offers the closest match |
 
 Full outputs are in [outputs/dev_results.jsonl](outputs/dev_results.jsonl) and [outputs/dev_eval.txt](outputs/dev_eval.txt).
 
@@ -39,12 +53,14 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the one-page note. In short
 
 ## Settings
 
-`Agent(tools, commit_on="tail", lookahead=1, max_searches=4, fetch_k=50, min_specific=2)`
+`Agent(tools, commit_on="tail", lookahead=1, max_searches=4, fetch_k=50, min_specific=2, close_after_correction=True, instant_after_correction=False)`
 
 - `commit_on` sets which words can trigger a commit:
   - `tail` (default): closing words only.
   - `cue`: also commits on a cue for a new filter, such as "under" or "size". This is more aggressive.
   - `any`: any clean word.
+- `close_after_correction` (default on): once a correction has been made and resolved, any clean word may close. Shoppers rarely correct twice, and a second take-back ("oh wait", "um no", "sorry") is still caught. +0.1 on dev and +0.2 on each stress set, with 0 wrong commits.
+- `instant_after_correction` (default off): commit on the deciding word itself after a resolved correction. It scores about +0.6 on dev and +1 on the stress sets, but a shopper who corrects twice can cause a wrong commit, so it stays off.
 - `max_searches` caps searches per request. This is the tunable limit on wasted searches.
 - `lookahead` sets how many clean words must follow the deciding word.
 

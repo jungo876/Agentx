@@ -48,6 +48,7 @@
   .w.filter { background: var(--blue-bg); color: var(--blue); font-weight: 600; }
   .w.correction { background: var(--red-bg); color: var(--red); font-weight: 600; }
   .w.closing { background: var(--green-bg); color: var(--green); }
+  .w.unknown { background: var(--amber-bg); color: var(--amber); font-weight: 600; }
   .w.commit { background: var(--green); color: #fff; font-weight: 700; box-shadow: 0 0 0 3px rgba(21,122,54,.22); }
   .w.after { opacity: .55; }
   @keyframes pop { from { transform: scale(.7); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -63,6 +64,12 @@
   .f.flash { background: var(--blue-bg); border-color: var(--blue); }
   .f.flashred { background: var(--red-bg); border-color: var(--red); }
 
+  .notes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .notes:empty { display: none; }
+  .note { font-size: 14px; padding: 4px 10px; border-radius: 999px; background: var(--grey-bg); color: var(--ink); }
+  .note.typo { background: var(--blue-bg); color: var(--blue); }
+  .note.not { background: var(--red-bg); color: var(--red); }
+  .note.unknown { background: var(--amber-bg); color: var(--amber); font-weight: 600; }
   .status { display: flex; gap: 10px; align-items: flex-start; font-size: 17px; padding: 12px 14px; border-radius: 10px; background: var(--grey-bg); }
   .status.warn { background: var(--red-bg); color: var(--red); }
   .status.wait { background: var(--amber-bg); color: var(--amber); }
@@ -122,12 +129,14 @@
       <button data-ex="hi, I want jogging shoes in black size 10 only Pacevo. sorry, I meant size nine">Correction at the end</button>
       <button data-ex="kaale Pacevo running shoes size nau, nahi, size das, budget paanch hazaar for my brother">Hindi-English</button>
       <button data-ex="hi, I want Loomsy dress for under 2500 large, and in maroon for office">Late constraint</button>
-      <span style="margin-left:auto">Speed</span>
+      <button data-ex="pacevoo running shoes size 9 anything but red or blue for my brother">Typo + “anything but”</button>
+      <button data-ex="black nike running shoes size 9 for my brother">Brand we don't sell</button>
+      <span style="margin-left:auto; white-space:nowrap">Speed
       <select id="speed">
         <option value="900">Slow</option>
         <option value="550" selected>Normal</option>
         <option value="250">Fast</option>
-      </select>
+      </select></span>
     </div>
     <div class="hint" id="hint">Typing: each finished word (after a space) is sent to the agent. Voice works in Chrome or Edge; brands are made up, so say them clearly (Pacevo, Strydo, Urbanyx…).</div>
   </section>
@@ -142,12 +151,14 @@
           <span style="--sw: var(--red-bg)">correction signal</span>
           <span style="--sw: var(--green-bg)">closing word</span>
           <span style="--sw: var(--green)">commit</span>
+          <span style="--sw: var(--amber-bg)">not sold here</span>
           <span style="--sw: var(--grey-bg)">other</span>
         </div>
       </section>
       <section class="card">
         <p class="label">Its reading of the request</p>
         <div class="filters" id="filters"></div>
+        <div class="notes" id="notes"></div>
       </section>
       <div class="status" id="status"><span class="icon">👂</span><span>Waiting for the shopper to start.</span></div>
     </div>
@@ -183,8 +194,12 @@ const rupees = (v) => "₹" + Number(v).toLocaleString("en-IN");
 function renderFilters(f, flashKind) {
   $("filters").innerHTML = SLOTS.map(([k, label]) => {
     let v = f ? f[k] : null;
-    if (v != null && k === "max_price") v = "under " + rupees(v);
-    const changed = f && lastFilters[k] !== f[k] && f[k] != null;
+    if (k === "max_price" && f) {
+      const lo = f.min_price, hi = f.max_price;
+      v = lo != null && hi != null ? `${rupees(lo)}–${rupees(hi)}`
+        : hi != null ? "under " + rupees(hi) : lo != null ? "over " + rupees(lo) : null;
+    }
+    const changed = f && v != null && (lastFilters[k] !== f[k] || (k === "max_price" && lastFilters.min_price !== f.min_price));
     const cls = changed ? (flashKind === "correction" ? "flashred" : "flash") : "";
     return `<div class="f ${cls}" data-k="${k}"><div class="k">${label}</div>` +
            `<div class="v ${v == null ? "none" : ""}">${v == null ? "–" : esc(v)}</div></div>`;
@@ -196,6 +211,7 @@ function renderFilters(f, flashKind) {
 function statusFor(step, res) {
   if (!step) return ["", "👂", "Waiting for the shopper to start."];
   const n = step.candidates, why = step.why;
+  if ((step.unknown || []).length) return ["warn", "⚠️", `“${step.unknown[0]}” is not a brand this store sells, so the agent will not commit to a substitute.`];
   if (why === "committed") return ["good", "✅", "Committed: only one product fits, and the shopper is wrapping up."];
   if (res.committed) return ["good", "🔎", "Already committed. Every new word is still checked against it."];
   if (why === "correction open") return ["warn", "⚠️", "Correction started. Holding back until the new value arrives."];
@@ -227,6 +243,14 @@ function render(res, finished) {
       : `<span class="placeholder">Nothing yet.</span>`;
   const last = steps[steps.length - 1];
   renderFilters(last ? last.filters : null, last ? last.kind : "");
+  const notes = [];
+  if (last) {
+    (last.typos || []).forEach(([said, read]) => notes.push(`<span class="note typo">read “${esc(said)}” as ${esc(read)}</span>`));
+    Object.entries(last.excluded || {}).forEach(([k, vals]) => notes.push(`<span class="note not">not ${esc(vals.join(" or "))}</span>`));
+    if (last.sort) notes.push(`<span class="note">${last.sort === "asc" ? "cheapest first" : "most expensive first"}</span>`);
+    (last.unknown || []).forEach((w) => notes.push(`<span class="note unknown">⚠ “${esc(w)}” is not a brand in this store</span>`));
+  }
+  $("notes").innerHTML = notes.join("");
   const [cls, icon, msg] = finished && last
     ? ["good", "🏁", `Request complete: ${res.words} words, ${res.searches} search${res.searches === 1 ? "" : "es"}.`]
     : statusFor(last, res);
@@ -250,6 +274,9 @@ function render(res, finished) {
         ? `<div class="verdict good">✓ Confirmed by the full request: picked ${early} word${early === 1 ? "" : "s"} before the end.</div>`
         : `<div class="verdict bad">✗ The full request points elsewhere: final answer ${esc(res.final.product_id)}.</div>`;
     }
+  } else if (finished && res.final && last && (last.unknown || []).length) {
+    html += productCard(res.final, "Closest match we stock", "final");
+    html += `<div class="verdict info">We don't sell “${esc(last.unknown.join(", "))}”. The agent did not pretend otherwise: no commit, just the closest product from this store for the shopper to consider.</div>`;
   } else if (finished && res.final) {
     html += productCard(res.final, "Decided at the end of the request", "final");
     const trap = steps.findIndex((s) => s.only && s.only !== res.final.product_id);

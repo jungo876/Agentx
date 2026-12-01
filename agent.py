@@ -33,6 +33,8 @@ CATALOGUE = HERE / "kit" / "catalogue.csv"
 CUE_SLOT = {"cue_brand": "brand", "cue_colour": "colour", "cue_price": "max_price",
             "cue_size": "size"}
 # Token roles that may follow the decisive word without casting doubt on it.
+# Words that announce an extra detail (which can only narrow the choice), not a change.
+ADDITION_WORDS = {"also", "oh", "aur", "additionally", "plus", "thing"}
 CLEAN = {"safe_tail", "neutral", "attach", "content"} | set(CUE_SLOT)
 
 
@@ -67,7 +69,8 @@ class Agent:
     """
 
     def __init__(self, tools, lookahead=1, max_searches=4, fetch_k=50, min_specific=2,
-                 commit_on="tail"):
+                 commit_on="tail", close_on_addition=False, close_after_correction=True,
+                 instant_after_correction=False):
         self.tools = tools
         self.lex = Lexicon(load_vocabulary())
         self.parser = Parser(self.lex)
@@ -75,6 +78,9 @@ class Agent:
         self.max_searches = max_searches
         self.fetch_k = fetch_k
         self.min_specific = min_specific
+        self.close_on_addition = close_on_addition
+        self.close_after_correction = close_after_correction
+        self.instant_after_correction = instant_after_correction
         # which kinds of word may close the lookahead and trigger the commit
         self.commit_roles = {"tail": {"safe_tail"},
                              "neutral": {"safe_tail", "neutral"},
@@ -145,10 +151,21 @@ class Agent:
         # plain filler is then enough to close.
         if not closing and P.corrections and roles <= {"neutral", "safe_tail"}:
             closing = True
+        if not closing and self.close_after_correction and P.corrections:
+            closing = True
+        if not closing and self.close_on_addition:
+            words = {P.tokens[k].text for k in range(first_new, len(P.tokens))}
+            if words & ADDITION_WORDS:          # "also", "oh, and", "one more thing", "aur haan"
+                closing = True
         return True, closing, "clean" if closing else "clean, not closing"
 
     def decision(self):
         """Product to commit to now, or None."""
+        cur = self.states[-1]
+        if (self.instant_after_correction and cur["parse"].corrections and not cur["parse"].pending
+                and not cur["parse"].unknown and cur["clean"] is not None
+                and cur["cands"] is not None and len(cur["cands"]) == 1):
+            return cur["cands"][0]["product_id"]
         L = self.lookahead
         if len(self.states) <= L:
             return None
@@ -156,6 +173,10 @@ class Agent:
         if base["parse"].open_marker or base["parse"].pending:
             return None
         if base["cands"] is None or len(base["cands"]) != 1:
+            return None
+        # "nike shoes": a brand-like word we do not stock. Never show a substitute as if it
+        # were what they asked for; finish() still returns the closest match.
+        if self.states[-1]["parse"].unknown:
             return None
         if not all(s["clean"] for s in self.states[-L:]) or not self.states[-1]["closing"]:
             return None
@@ -183,7 +204,13 @@ class Agent:
         if f.get("category") and p["category"].lower() not in f["category"]:
             return False
         for k in ("colour", "brand", "size"):
-            if f.get(k) is not None and p[k].lower() != str(f[k]).lower():
+            want = f.get(k)
+            if want is None:
+                pass
+            elif isinstance(want, frozenset):                 # "black or white"
+                if p[k].lower() not in {str(w).lower() for w in want}:
+                    return False
+            elif p[k].lower() != str(want).lower():
                 return False
             if p[k] and p[k] in P.excluded.get(k, ()):
                 return False
@@ -242,6 +269,9 @@ class Agent:
                     break
         if not cands:
             return None
+        if P.sort:                                        # "cheapest ...", "most expensive ..."
+            cands.sort(key=lambda p: p["price"] if P.sort == "asc" else -p["price"])
+            return cands[0]["product_id"]
         q = _words(text)
         cands.sort(key=lambda p: (-len(q & _words(" ".join(str(p[k]) for k in
                    ("title", "brand", "category", "colour", "size", "description")))), p["price"]))

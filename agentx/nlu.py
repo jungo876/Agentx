@@ -116,12 +116,50 @@ MARKERS = ["no wait", "wait", "oops", "sorry", "i mean", "i meant", "actually", 
            "rather", "no no", "nahi", "nahin", "nai", "matlab", "scratch that", "instead",
            "not that", "correction", "hold on", "my bad", "err", "on second thought",
            "i said", "no sorry", "nope", "not this", "galti", "galat", "maaf", "sorry i meant",
-           "let me change", "switch to", "replace", "better make it", "i'd rather"]
+           "let me change", "switch to", "replace", "better make it", "i'd rather",
+           # a filler word followed by a take-back: "oh wait", "um no", "hmm actually"
+           "oh wait", "oh no", "oh sorry", "oh actually", "um no", "uh no", "umm no", "hmm no",
+           "um wait", "uh wait", "hmm wait", "um actually", "uh actually", "hmm actually",
+           "um sorry", "uh sorry", "and actually", "no actually", "actually no", "wait no"]
 # Words that can only *start* a marker: they are not safe to commit on.
 MARKER_PREFIXES = {"no", "i", "or", "make", "change", "scratch", "hold", "my", "on", "let",
                    "switch", "better", "not"}
 
 NEGATIONS = ["not", "except", "anything but", "but not", "without", "other than", "no"]
+# Multi-word negations: "anything but red", "other than Pacevo", "except black".
+NEGATION_PHRASES = ["not", "except", "except for", "anything but", "anything except", "but not",
+                    "without", "other than", "apart from", "any colour but", "any color but",
+                    "any brand but", "any brand except", "any colour except", "any color except"]
+# "cheapest black backpack" / "most expensive watch": how to rank if several products fit.
+SORT_WORDS = {"cheapest": "asc", "cheaper": "asc", "lowest price": "asc", "least expensive": "asc",
+              "sabse sasta": "asc", "sasta": "asc", "budget friendly": "asc", "affordable": "asc",
+              "most expensive": "desc", "costliest": "desc", "priciest": "desc", "premium": "desc",
+              "sabse mehenga": "desc", "mehenga": "desc", "best quality": "desc"}
+# Ordinary words that must never be "corrected" into a brand, colour or category by the
+# typo matcher ("while" is one letter from "white", "match" from "watch").
+COMMON_WORDS = set("""
+while which where white there their these those about above after again against also among
+another anything anyone around because before being below between both brand bring
+cannot could couldnt doing during each either every first found friend from given going
+gonna great green have having hello here however inside into itself just kind know
+large later least leave less like little looking make many match catch batch patch latch
+maybe means might mind more most much must need never next nice night none nothing
+often only other otherwise ours over perhaps please pretty quite rather really right
+same should show shown since size small some something soon sorry still such sure
+than thank thanks that then thing things think this though three through today together
+tomorrow under until upon very want wanted wants well were what when whether whose why
+will wish with within without would wouldnt yeah your yours block slack greet
+crown grown frown beans meant blame black blank blue blues brown brink grey
+greed grade sneak sneaks shoes shoe short shorts shirts shirt skirt skirts heels
+watch watches wallet wallets jacket jackets dress dresses jeans hoodie hoodies cap caps
+loose looks lovely latest newest model models style styles colour colours color colors
+needs needed price prices cost costs pair pairs piece pieces mujhe chahiye dikhao
+bhaiya acha accha haan nahi kuch bhi wala wali hain aapke paas mere liye
+monday tuesday wednesday thursday friday saturday sunday weekend tonight morning evening
+january february march april june july august september october november december
+diwali holi christmas festival find stock buy order show see get got give send deliver
+search looking browse check compare suggest recommend fancy plain simple nice good best
+""".split())
 
 # Tail fillers: once the shopper says these, the filters are usually done.
 SAFE_TAIL = {"for", "as", "need", "needed", "nothing", "if", "please", "pls", "plz", "thanks",
@@ -165,6 +203,22 @@ FRACTION_WORDS = {"dhai": 2.5, "dhaai": 2.5, "dedh": 1.5, "dhedh": 1.5}
 WEAK_NUMBERS = {"do", "ek", "one", "a", "an", "sat", "che", "char", "teen", "tees", "bees"}
 
 _NUM_RE = re.compile(r"^(\d+(?:\.\d+)?)(k)?$")
+
+
+def _edit_distance(a, b, limit):
+    """Damerau-Levenshtein distance (adjacent swaps count as one edit), capped at limit+1."""
+    prev2, prev = None, list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        cur = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            if prev2 and i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                cur[j] = min(cur[j], prev2[j - 2] + 1)
+        if min(cur) > limit:
+            return limit + 1
+        prev2, prev = prev, cur
+    return prev[-1]
 
 
 def _plurals(phrase):
@@ -272,7 +326,21 @@ class Lexicon:
             add(cue, ("price_cue", "min"))
         for mk in MARKERS:
             add(mk, ("marker", None))
+        for neg in NEGATION_PHRASES:
+            add(neg, ("negation", None))
+        for w, order in SORT_WORDS.items():
+            add(w, ("sort", order))
+        add("between", ("price_cue", "range"))
         self.phrases = phrases
+        # Typo targets: single words of 5+ letters that name a brand, colour or category
+        self.known_tokens = {w for key in phrases for w in key}
+        self.typo_targets = {}
+        for key, entry in phrases.items():
+            if len(key) == 1 and entry[0] in ("brand", "colour", "category") and len(key[0]) >= 5:
+                self.typo_targets[key[0]] = entry
+        for low, brand in self.brands.items():           # "kesarloom"
+            self.typo_targets.setdefault(low.replace(" ", ""), ("brand", brand))
+        self._typo_cache = {}
         self.max_len = max(len(k) for k in phrases)
         # first tokens of multi-word phrases whose meaning differs from the token alone
         self.prefixes = {}
@@ -287,6 +355,30 @@ class Lexicon:
             if e is not None:
                 return e, n
         return None, 0
+
+    def fuzzy(self, word):
+        """A brand/colour/category the shopper probably mistyped ("pacevoo", "blak",
+        "sneekers") -> lexicon entry, or None. Conservative: same first letter, at most one
+        edit (two for long words), a single best match, and never an ordinary word."""
+        if word in self._typo_cache:
+            return self._typo_cache[word]
+        best = None
+        if (len(word) >= 4 and word.isalpha() and word not in COMMON_WORDS
+                and word not in self.known_tokens):
+            limit = 1 if len(word) <= 6 else 2
+            scored = []
+            for target, entry in self.typo_targets.items():
+                if target[0] != word[0] or abs(len(target) - len(word)) > limit:
+                    continue
+                d = _edit_distance(word, target, limit)
+                if d <= limit:
+                    scored.append((d, target, entry))
+            scored.sort(key=lambda x: x[0])
+            if scored and (len(scored) == 1 or scored[0][0] < scored[1][0]
+                           or scored[0][2] == scored[1][2]):
+                best = scored[0][2]
+        self._typo_cache[word] = best
+        return best
 
     def opens_marker(self, texts):
         """Do the last tokens start a correction marker ("no" -> "no wait", "make" -> "make that")?"""
@@ -323,6 +415,9 @@ class Parse:
     excluded: dict = field(default_factory=dict)
     history: list = field(default_factory=list)  # (start_token, end_token, slot, value)
     pending_marker: bool = False                 # the prefix ends on what may start a correction
+    sort: str = None                             # "asc" (cheapest) / "desc" (most expensive)
+    typos: list = field(default_factory=list)    # (word as said, value it was read as)
+    unknown: list = field(default_factory=list)  # unrecognised words in a brand/attribute slot
 
     def search_filters(self):
         """Filters in search.py's vocabulary (single category only)."""
@@ -331,16 +426,22 @@ class Parse:
         if cat and len(cat) == 1:
             out["category"] = next(iter(cat))
         for k in ("colour", "size", "brand", "max_price", "min_price"):
-            if self.filters.get(k) is not None:
-                out[k] = self.filters[k]
+            v = self.filters.get(k)
+            if v is not None and not isinstance(v, frozenset):   # "black or white": filter locally
+                out[k] = v
         return out
 
     def report(self):
         """Filters in dev.jsonl's vocabulary, for the evaluator's analysis."""
+        def show(v):
+            return " or ".join(sorted(v)) if isinstance(v, frozenset) else v
         cat = self.filters.get("category")
-        return {"category": next(iter(cat)) if cat and len(cat) == 1 else None,
-                "colour": self.filters.get("colour"), "size": self.filters.get("size"),
-                "brand": self.filters.get("brand"), "max_price": self.filters.get("max_price")}
+        out = {"category": next(iter(cat)) if cat and len(cat) == 1 else (show(cat) if cat else None),
+               "colour": show(self.filters.get("colour")), "size": show(self.filters.get("size")),
+               "brand": show(self.filters.get("brand")), "max_price": self.filters.get("max_price")}
+        if self.filters.get("min_price") is not None:
+            out["min_price"] = self.filters["min_price"]
+        return out
 
 
 class Parser:
@@ -405,14 +506,30 @@ class Parser:
         size_cue = False         # right after "size"/"uk"/"waist"
         negate = False
         last_slot = None
+        either = None            # slot that an "or" is extending: "black or white"
+        negated_end = -1         # token index where the last excluded value ended
         i = 0
 
         def set_slot(slot, value, start, end):
-            nonlocal last_slot
+            nonlocal last_slot, either, negated_end
             f = P.filters
+            if (either == slot and not negate and f.get(slot) is not None
+                    and slot in ("colour", "brand", "size", "category")):
+                def as_set(v):
+                    return v if isinstance(v, frozenset) else frozenset([v])
+                f[slot] = as_set(f[slot]) | as_set(value)
+                P.history.append((start, end, slot, f[slot]))
+                for k in range(start, end):
+                    P.roles[k] = "content"
+                P.last_content = end - 1
+                P.open_marker = False
+                last_slot, either = slot, None
+                return
+            either = None
             if slot in P.excluded and value in P.excluded[slot]:
                 P.excluded[slot].discard(value)
             if negate and slot != "max_price":
+                negated_end = end - 1
                 P.excluded.setdefault(slot, set()).add(value)
                 if f.get(slot) == value:
                     f.pop(slot)
@@ -473,14 +590,21 @@ class Parser:
                     kind = "size"
                 end = j
                 # swallow trailing unit words: "rupees", "se kam", "uk", "waist", "number"
-                if kind in ("max", "min"):
+                if kind in ("max", "min", "range"):
                     if post2 in PRICE_POST:
                         end = j + 2
                     elif post in PRICE_POST and post != "only":
                         end = j + 1
                 elif kind == "size" and post in SIZE_POST:
                     end = j + 1
-                if kind in ("max", "min"):
+                if kind == "range":                    # "between 1000 and 2000"
+                    set_slot("min_price", int(round(v)), i, end)
+                    if end < len(texts) and texts[end] in ("and", "to", "-", "se"):
+                        P.roles[end] = "cue_price"
+                        price_mode, size_cue, negate = "max", False, False
+                        i = end + 1
+                        continue
+                elif kind in ("max", "min"):
                     if v < 100 and j == len(texts):
                         P.pending = True       # "under two" ... thousand?
                     set_slot("max_price" if kind == "max" else "min_price", int(round(v)), i, end)
@@ -522,6 +646,12 @@ class Parser:
                         or (t in ("colour", "color", "shade") and last_slot == "colour")):
                     P.roles[i] = "attach"
                     P.last_content = i
+                elif t in ("or", "and", "nor") and negated_end == i - 1:
+                    negate = True                         # "not red or blue": neither
+                    P.roles[i] = "negation"
+                elif t == "or":
+                    P.roles[i] = "disjunction"
+                    either = last_slot if i - 1 == P.last_content else None
                 elif t in MARKER_PREFIXES and i == len(texts) - 1 and lex.opens_marker(texts):
                     P.roles[i] = "marker_prefix"
                 elif t in SAFE_TAIL:
@@ -530,6 +660,22 @@ class Parser:
                     P.roles[i] = "neutral"
                 elif t in MARKER_PREFIXES:
                     P.roles[i] = "marker_prefix"
+                else:
+                    fz = lex.fuzzy(t)
+                    if fz:                                # "pacevoo" -> Pacevo
+                        shown = next(iter(fz[1])) if fz[0] == "category" else fz[1]
+                        P.typos.append((tokens[i].raw, shown))
+                        set_slot(fz[0], fz[1], i, i + 1)
+                        price_mode, size_cue, negate = None, False, False
+                        i += 1
+                        continue
+                    nxt = lex.match(texts, i + 1)[0] if i + 1 < len(texts) else None
+                    prev = texts[i - 1] if i > 0 else None
+                    if (t.isalpha() and len(t) >= 3 and t not in COMMON_WORDS
+                            and (prev in ("by", "from", "only")
+                                 or (i + 1 < len(texts) and texts[i + 1] in ("brand", "ka", "wala", "ke"))
+                                 or (nxt is not None and nxt[0] == "category"))):
+                        P.unknown.append(tokens[i].raw)   # "nike shoes", "by Adidas"
                 i += 1
                 continue
 
@@ -538,6 +684,18 @@ class Parser:
                 price_mode = value
                 for k in range(i, i + n):
                     P.roles[k] = "cue_price"
+                i += n
+                continue
+            if slot == "negation":
+                negate = True
+                for k in range(i, i + n):
+                    P.roles[k] = "negation"
+                i += n
+                continue
+            if slot == "sort":
+                P.sort = value
+                for k in range(i, i + n):
+                    P.roles[k] = "neutral"
                 i += n
                 continue
             if slot == "marker":
